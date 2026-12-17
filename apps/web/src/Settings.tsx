@@ -399,6 +399,102 @@ function Workspace() {
   );
 }
 
+interface ActiveSession {
+  id: string;
+  createdAt: string;
+  lastSeenAt: string;
+  orgName: string;
+  current: boolean;
+}
+
+function SessionsSection() {
+  const { signOut } = useSession();
+  const list = useLoad(() => api<ActiveSession[]>("/auth/sessions"), []);
+  const [revoked, setRevoked] = useState<Set<string>>(() => new Set());
+  const act = useAction();
+  const sessions = (list.data ?? []).filter((s) => !revoked.has(s.id));
+  const others = sessions.filter((s) => !s.current);
+
+  return (
+    <Section
+      title="Active sessions"
+      aside={
+        others.length > 0 ? (
+          <Button
+            busy={act.busy}
+            onClick={() =>
+              void act.run(async () => {
+                await api("/auth/sessions", { method: "DELETE" });
+                setRevoked((prev) => {
+                  const next = new Set(prev);
+                  for (const s of others) next.add(s.id);
+                  return next;
+                });
+              })
+            }
+          >
+            Sign out everywhere else
+          </Button>
+        ) : undefined
+      }
+    >
+      {list.loading && !list.data && <Skeleton rows={3} />}
+      {list.error && <ErrorNote message={list.error} />}
+      {act.error && <ErrorNote message={act.error} />}
+      {!list.loading && !list.error && sessions.length === 0 && (
+        <p className="text-[13px] text-muted">No active sessions found.</p>
+      )}
+      {sessions.length > 0 && (
+        <TableWrap>
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Workspace</th>
+                <th>Created</th>
+                <th>Last seen</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {sessions.map((s) => (
+                <tr key={s.id}>
+                  <td>
+                    <span className="flex items-center gap-2">
+                      <span>{s.orgName}</span>
+                      {s.current && <Badge tone="neutral">This device</Badge>}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap text-[13px] text-muted">{when(s.createdAt)}</td>
+                  <td className="whitespace-nowrap text-[13px] text-muted">{when(s.lastSeenAt)}</td>
+                  <td className="r">
+                    {s.current ? (
+                      <Button busy={act.busy} onClick={() => void signOut()}>
+                        Sign out
+                      </Button>
+                    ) : (
+                      <Button
+                        busy={act.busy}
+                        onClick={() =>
+                          void act.run(async () => {
+                            await api(`/auth/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" });
+                            setRevoked((prev) => new Set(prev).add(s.id));
+                          })
+                        }
+                      >
+                        Sign out
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+    </Section>
+  );
+}
+
 export function Settings({ query }: { query: URLSearchParams }) {
   const error = googleError(query.get("error") ?? undefined);
   return (
@@ -408,6 +504,7 @@ export function Settings({ query }: { query: URLSearchParams }) {
       </header>
       {error && <ErrorNote message={error} />}
       <Account notice={query.get("linked") === "google" ? "Google is connected. You can sign in with it from now on." : undefined} />
+      <SessionsSection />
       <TeamSection />
       <Workspace />
     </div>
