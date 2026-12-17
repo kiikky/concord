@@ -297,27 +297,57 @@ function AssetHeader({ asset, onChange }: { asset: AssetSummary; onChange: () =>
   );
 }
 
+function formatAgo(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  if (sec < 5) return "just now";
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  return `${Math.floor(min / 60)}h ago`;
+}
+
 function Shell({ route }: { route: Route }) {
   const me = useMe();
   const { config, network, setNetwork, signOut } = useSession();
   const [data, setData] = useState<OverviewData>();
   const [error, setError] = useState<string>();
   const [tick, setTick] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<number>();
+  const [failCount, setFailCount] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const reload = () => setTick((t) => t + 1);
 
   useEffect(() => {
     let live = true;
+    setRefreshing(true);
     api<OverviewData>("/overview")
       .then((d) => {
         if (!live) return;
         setData(d);
         setError(undefined);
+        setLastUpdated(Date.now());
+        setNowMs(Date.now());
+        setFailCount(0);
       })
-      .catch((e: Error) => live && setError(e.message));
+      .catch((e: Error) => {
+        if (!live) return;
+        setError(e.message);
+        setFailCount((n) => n + 1);
+      })
+      .finally(() => {
+        if (live) setRefreshing(false);
+      });
     return () => {
       live = false;
     };
   }, [tick]);
+
+  useEffect(() => {
+    if (lastUpdated === undefined) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [lastUpdated]);
 
   // The server indexes in the background; keep the figures current without a manual refresh,
   // and look more often while an asset is still being read for the first time.
@@ -366,6 +396,27 @@ function Shell({ route }: { route: Route }) {
                 }}
               />
             )}
+          </div>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className={failCount >= 2 ? "font-medium text-warn" : "text-muted"} role="status">
+              {failCount >= 2
+                ? lastUpdated !== undefined
+                  ? `Update failing (last ${formatAgo(nowMs - lastUpdated)})`
+                  : "Update failing"
+                : lastUpdated !== undefined
+                  ? `Updated ${formatAgo(nowMs - lastUpdated)}`
+                  : refreshing
+                    ? "Updating…"
+                    : ""}
+            </span>
+            <button
+              type="button"
+              onClick={reload}
+              disabled={refreshing}
+              className="rounded border border-line px-2 py-0.5 text-xs text-muted hover:text-ink disabled:opacity-50"
+            >
+              {refreshing ? "Refreshing…" : "Refresh"}
+            </button>
           </div>
           <nav aria-label="Assets" className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
             <a href="#/" aria-current={route.page === "home" ? "page" : undefined} className={link(route.page === "home")}>
