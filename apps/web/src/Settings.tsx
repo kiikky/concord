@@ -19,6 +19,9 @@ function Account({ notice }: { notice?: string | undefined }) {
   const [next, setNext] = useState("");
   const [saved, setSaved] = useState<string>();
   const save = useAction();
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [googleNotice, setGoogleNotice] = useState<string>();
+  const disconnectGoogle = useAction();
   return (
     <Section title="Your account">
       <dl className="grid max-w-xl grid-cols-[120px_1fr] gap-y-2 text-[13px]">
@@ -69,6 +72,52 @@ function Account({ notice }: { notice?: string | undefined }) {
           <LinkButton href="/api/auth/google/start?link=1">Connect Google</LinkButton>
         </div>
       )}
+      {me.user.hasGoogle && (
+        <div className="flex max-w-xl flex-col items-start gap-2">
+          {me.user.hasPassword ? (
+            !confirmDisconnect ? (
+              <Button type="button" onClick={() => setConfirmDisconnect(true)}>
+                Disconnect Google
+              </Button>
+            ) : (
+              <div className="flex flex-col gap-2 rounded border border-line bg-sunken p-3">
+                <p className="text-[13px]">
+                  Disconnect Google sign-in from {me.user.email}? You will still be able to sign in with your password.
+                </p>
+                {disconnectGoogle.error && <ErrorNote message={disconnectGoogle.error} />}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="danger"
+                    busy={disconnectGoogle.busy}
+                    onClick={() =>
+                      void disconnectGoogle
+                        .run(async () => {
+                          await api("/auth/google", { method: "DELETE" });
+                          await adopt();
+                        })
+                        .then((ok) => {
+                          if (!ok) return;
+                          setConfirmDisconnect(false);
+                          setGoogleNotice("Google account disconnected.");
+                        })
+                    }
+                  >
+                    Confirm disconnect
+                  </Button>
+                  <Button type="button" onClick={() => setConfirmDisconnect(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )
+          ) : (
+            <p className="text-[13px] text-muted">
+              Set a password above before disconnecting Google so you do not lock yourself out of your account.
+            </p>
+          )}
+        </div>
+      )}
+      <Saved text={googleNotice} />
     </Section>
   );
 }
